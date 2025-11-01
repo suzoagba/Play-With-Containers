@@ -1,0 +1,6 @@
+FROM node:18-alpine
+WORKDIR /app
+COPY srcs/api-gateway ./srcs/api-gateway
+COPY .env .env
+RUN cd srcs/api-gateway && npm install
+CMD ["node", "srcs/api-gateway/server.js"]

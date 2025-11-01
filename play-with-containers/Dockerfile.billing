@@ -1,0 +1,6 @@
+FROM node:18-alpine
+WORKDIR /app
+COPY srcs/billing-app ./srcs/billing-app
+COPY .env .env
+RUN cd srcs/billing-app && npm install
+CMD ["node", "srcs/billing-app/server.js"]

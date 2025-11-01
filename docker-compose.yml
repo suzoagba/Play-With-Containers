@@ -1,0 +1,137 @@
+version: "3.9"
+
+name: play-with-containers
+
+networks:
+  app_net:
+    driver: bridge
+
+volumes:
+  inventory_db_data:
+  billing_db_data:
+  api_gateway_logs:
+
+services:
+  inventory-db:
+    build: ./inventory-db
+    image: inventory-db
+    container_name: inventory-db
+    environment:
+      POSTGRES_DB: ${INVENTORY_DB}
+      POSTGRES_USER: ${INVENTORY_USER}
+      POSTGRES_PASSWORD: ${INVENTORY_PASS}
+      PGDATA: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${INVENTORY_USER}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [app_net]
+    volumes:
+      - inventory_db_data:/var/lib/postgresql/data
+      - ./inventory-db/initdb:/docker-entrypoint-initdb.d
+
+  billing-db:
+    build: ./billing-db
+    image: billing-db
+    container_name: billing-db
+    environment:
+      POSTGRES_DB: ${BILLING_DB}
+      POSTGRES_USER: ${BILLING_USER}
+      POSTGRES_PASSWORD: ${BILLING_PASS}
+      PGDATA: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${BILLING_USER}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [app_net]
+    volumes:
+      - billing_db_data:/var/lib/postgresql/data
+      - ./billing-db/initdb:/docker-entrypoint-initdb.d
+
+  rabbit-queue:
+    build: ./rabbit-queue
+    image: rabbit-queue
+    container_name: rabbit-queue
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASS}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [app_net]
+
+  inventory-app:
+    build: ./inventory-app
+    image: inventory-app
+    container_name: inventory-app
+    environment:
+      DB_HOST: inventory-db
+      DB_PORT: 5432
+      DB_NAME: ${INVENTORY_DB}
+      DB_USER: ${INVENTORY_USER}
+      DB_PASS: ${INVENTORY_PASS}
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [app_net]
+
+  billing-app:
+    build: ./billing-app
+    image: billing-app
+    container_name: billing-app
+    environment:
+      DB_HOST: billing-db
+      DB_PORT: 5432
+      DB_NAME: ${BILLING_DB}
+      DB_USER: ${BILLING_USER}
+      DB_PASS: ${BILLING_PASS}
+      RABBIT_URL: amqp://${RABBIT_USER}:${RABBIT_PASS}@rabbit-queue:5672
+    depends_on:
+      billing-db:
+        condition: service_healthy
+      rabbit-queue:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [app_net]
+
+  api-gateway-app:
+    build: ./api-gateway-app
+    image: api-gateway-app
+    container_name: api-gateway-app
+    environment:
+      INVENTORY_URL: http://inventory-app:8080
+      BILLING_URL: http://billing-app:8080
+    depends_on:
+      inventory-app:
+        condition: service_healthy
+      billing-app:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    volumes:
+      - api_gateway_logs:/var/log/api-gateway
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [app_net]

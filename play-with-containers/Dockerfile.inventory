@@ -1,0 +1,6 @@
+FROM node:18-alpine
+WORKDIR /app
+COPY srcs/inventory-app ./srcs/inventory-app
+COPY .env .env
+RUN cd srcs/inventory-app && npm install
+CMD ["node", "srcs/inventory-app/server.js"]

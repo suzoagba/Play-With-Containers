@@ -1,0 +1,106 @@
+version: '3.8'
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  inventory_data:
+  billing_data:
+  gateway_logs:
+
+services:
+  inventory-db:
+    image: postgres:15.3-alpine
+    container_name: inventory-db
+    restart: always
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: movies
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - inventory_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
+  billing-db:
+    image: postgres:15.3-alpine
+    container_name: billing-db
+    restart: always
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - billing_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
+  rabbit-queue:
+    image: rabbitmq:3.12-management-alpine
+    container_name: rabbit-queue
+    restart: always
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    networks:
+      - app-network
+
+  inventory-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.inventory
+    image: inventory-app
+    container_name: inventory-app
+    restart: always
+    ports:
+      - "8081:8080"
+    depends_on:
+      - inventory-db
+    env_file:
+      - .env
+    networks:
+      - app-network
+
+  billing-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.billing
+    image: billing-app
+    container_name: billing-app
+    restart: always
+    ports:
+      - "8082:8080"
+    depends_on:
+      - billing-db
+      - rabbit-queue
+    env_file:
+      - .env
+    networks:
+      - app-network
+
+  api-gateway-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    image: api-gateway-app
+    container_name: api-gateway-app
+    restart: always
+    ports:
+      - "3000:3000"
+    volumes:
+      - gateway_logs:/app/logs
+    depends_on:
+      - inventory-app
+      - billing-app
+    env_file:
+      - .env
+    networks:
+      - app-network
